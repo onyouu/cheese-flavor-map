@@ -2,16 +2,31 @@
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Cheese Flavor Map</title>
-<!-- Deployed: 2026-07-11 -->
+<meta name="description" content="An interactive map of 2,000+ cheeses arranged by flavor similarity.">
+<meta name="google-site-verification" content="nD5oFbZfQUzLf_5xMc8wvmJ62mvxB9N84N61hbatBLs" />
 <script src="https://d3js.org/d3.v7.min.js"></script>
 
 <style>
-body{margin:0;overflow:hidden;font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;background:#0d0d12;color:#eee;}
-svg{width:100vw;height:100vh;display:block;}
+:root{
+    --bg:#0d0d12;
+    --panel:rgba(20,20,24,0.92);
+    --panel-solid:#16161b;
+    --line:#2c2c34;
+    --line-strong:#3a3a44;
+    --text:#eee;
+    --muted:#8a8a96;
+    --accent:#ffb300;
+    --link:#5db8e0;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;overflow:hidden;font-family:system-ui,'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;}
+svg{width:100vw;height:100vh;display:block;touch-action:none;}
+button{font-family:inherit;}
 
-/* Readability - Add stroke/halo to text */
+/* ---------- Map labels ---------- */
 .label{
     cursor:pointer;
     user-select:none;
@@ -21,565 +36,665 @@ svg{width:100vw;height:100vh;display:block;}
     stroke:rgba(10,10,15,0.9);
     stroke-width:4px;
     stroke-linejoin:round;
-    transition:fill 0.3s;
+    transition:fill .25s, opacity .25s;
 }
+.label.is-active{fill:#fff;font-weight:700;}
+.label.is-hover{fill:#fff;}
+.label.is-similar{fill:var(--accent);}
 
-/* UI Elements */
-.card{position:absolute;right:20px;top:20px;width:360px;max-height:85vh;background:rgba(20,20,24,0.95);border:1px solid #333;border-radius:12px;display:none;box-shadow:0 12px 30px rgba(0,0,0,.6);z-index:100;backdrop-filter:blur(10px);display:flex;flex-direction:column;}
-.card-header{padding:12px 16px;background:#1a1a20;border-bottom:1px solid #333;border-radius:12px 12px 0 0;cursor:grab;display:flex;justify-content:space-between;align-items:center;user-select:none;}
+/* ---------- Loading ---------- */
+.loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);z-index:500;transition:opacity .4s;color:var(--muted);font-size:13px;letter-spacing:1px;text-transform:uppercase;}
+.loading.done{opacity:0;pointer-events:none;}
+.spinner{width:28px;height:28px;border:2px solid #333;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* ---------- Panels (shared) ---------- */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 30px rgba(0,0,0,.45);}
+
+/* ---------- Filters ---------- */
+.filters-panel{position:absolute;top:16px;left:16px;z-index:50;padding:14px;width:280px;max-height:calc(100vh - 140px);display:flex;flex-direction:column;gap:12px;}
+.filters-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.brand{font-size:14px;font-weight:700;letter-spacing:.3px;}
+.brand small{display:block;font-weight:400;color:var(--muted);font-size:11px;margin-top:2px;letter-spacing:.2px;}
+.icon-btn{background:transparent;border:1px solid var(--line-strong);color:#bbb;border-radius:8px;width:30px;height:30px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;transition:background .15s,color .15s;}
+.icon-btn:hover{background:#2a2a32;color:#fff;}
+.filters-toggle{display:none;}
+.filter-title{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;}
+.filter-select{background:#222;color:#eee;border:1px solid #444;padding:7px 10px;border-radius:8px;outline:none;font-family:inherit;font-size:13px;width:100%;cursor:pointer;}
+.filter-select:focus{border-color:var(--accent);}
+#filter-buttons{display:flex;flex-wrap:wrap;gap:6px;overflow-y:auto;min-height:0;}
+#filter-buttons:empty{display:none;}
+.filter-btn{--c:#999;background:#1e1e24;border:1px solid color-mix(in srgb,var(--c) 40%,transparent);color:var(--c);border-radius:20px;padding:4px 10px;font-size:11.5px;cursor:pointer;transition:background .15s,color .15s;text-transform:capitalize;}
+.filter-btn:hover{background:#2c2c34;}
+.filter-btn .n{opacity:.6;margin-left:3px;}
+.filter-btn.active{background:var(--c);color:#111;border-color:var(--c);font-weight:700;}
+.filter-btn.all{--c:#ddd;}
+
+/* ---------- Search ---------- */
+.search-container{position:absolute;bottom:28px;left:50%;transform:translateX(-50%);z-index:60;width:min(360px,calc(100vw - 32px));}
+.search-box{display:flex;align-items:center;gap:8px;padding:6px 14px;border-radius:24px;}
+.search-box svg{width:16px;height:16px;flex:none;color:var(--muted);}
+.search-input{flex:1;min-width:0;background:transparent;border:none;color:#fff;font-size:16px;padding:6px 0;outline:none;font-family:inherit;}
+.search-input::placeholder{color:#777;}
+.kbd{font-size:11px;color:var(--muted);border:1px solid var(--line-strong);border-radius:4px;padding:1px 6px;}
+.search-results{position:absolute;bottom:calc(100% + 8px);left:0;right:0;list-style:none;margin:0;padding:6px;max-height:320px;overflow-y:auto;display:none;}
+.search-results.open{display:block;}
+.search-results li{padding:8px 10px;border-radius:8px;cursor:pointer;font-size:14px;display:flex;justify-content:space-between;gap:10px;}
+.search-results li .meta{color:var(--muted);font-size:12px;white-space:nowrap;text-transform:capitalize;}
+.search-results li mark{background:none;color:var(--accent);font-weight:700;}
+.search-results li.sel,.search-results li:hover{background:#2a2a32;}
+.search-results .empty{color:var(--muted);cursor:default;}
+.search-results .empty:hover{background:none;}
+
+/* ---------- Zoom controls ---------- */
+.zoom-controls{position:absolute;right:16px;bottom:28px;z-index:50;display:flex;flex-direction:column;gap:6px;padding:6px;}
+.zoom-controls .icon-btn{width:34px;height:34px;font-size:18px;}
+.hint{position:absolute;left:16px;bottom:28px;z-index:40;color:#666;font-size:11.5px;letter-spacing:.3px;pointer-events:none;}
+
+/* ---------- Detail card ---------- */
+.card{position:absolute;right:16px;top:16px;width:380px;max-height:calc(100vh - 32px);z-index:100;display:none;flex-direction:column;background:rgba(20,20,24,0.96);}
+.card.open{display:flex;}
+.card-header{padding:10px 12px 10px 16px;border-bottom:1px solid var(--line);border-radius:12px 12px 0 0;cursor:grab;display:flex;justify-content:space-between;align-items:center;user-select:none;touch-action:none;}
 .card-header:active{cursor:grabbing;}
-.card-body{padding:16px;overflow-y:auto;flex:1;}
-.close-btn{cursor:pointer;color:#888;font-weight:bold;font-size:16px;}
-.close-btn:hover{color:#fff;}
-.card h2{margin:0 0 10px 0;font-size:24px;color:#fff;letter-spacing:0.5px;}
-.card p{font-size:14px;line-height:1.6;color:#dcdcdc;margin-bottom:15px;letter-spacing:0.2px;}
-hr{border:none;border-top:1px solid #333;margin:15px 0;}
+.card-header .eyebrow{font-size:11px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;}
+.card-header .actions{display:flex;gap:6px;}
+.card-body{padding:16px 18px 18px;overflow-y:auto;flex:1;overscroll-behavior:contain;}
+.card h2{margin:0 0 10px;font-size:24px;line-height:1.2;color:#fff;letter-spacing:.3px;}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
+.tag{font-size:11.5px;padding:3px 9px;border-radius:20px;border:1px solid var(--line-strong);color:#ccc;text-transform:capitalize;}
+.section{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);}
+.section-title{margin:0 0 8px;font-size:11px;color:var(--muted);font-weight:700;letter-spacing:1px;text-transform:uppercase;}
+.desc{font-size:14px;line-height:1.65;color:#d6d6d6;margin:0;white-space:pre-line;}
+.desc.clamped{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;}
+.text-btn{background:none;border:none;color:var(--link);font-size:12px;font-weight:700;padding:6px 0 0;cursor:pointer;}
+.text-btn:hover{text-decoration:underline;}
+.notes{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px;align-items:baseline;}
+.notes dt{color:var(--muted);font-size:12px;white-space:nowrap;}
+.notes dd{margin:0;color:#e4e4e4;}
+.props{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;font-size:13px;margin:0;}
+.props dt{color:var(--muted);white-space:nowrap;}
+.props dd{margin:0;color:#e0e0e0;}
+.sim-list{display:flex;flex-wrap:wrap;gap:6px;}
+.sim-btn{padding:6px 11px;background:#25252c;color:var(--accent);border:1px solid #444;border-radius:20px;font-size:12px;cursor:pointer;font-weight:600;transition:background .15s,border-color .15s;}
+.sim-btn:hover{background:#30303a;border-color:var(--accent);}
+.ext-link{display:block;margin-top:18px;text-align:center;background:var(--accent);color:#111;text-decoration:none;padding:10px;border-radius:8px;font-weight:700;font-size:13px;transition:filter .2s;}
+.ext-link:hover{filter:brightness(1.08);}
+.muted{color:var(--muted);font-size:13px;}
 
-.search-container{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);z-index:50;}
-.search-input{background:transparent;border:none;border-bottom:2px solid #555;color:#fff;font-size:18px;padding:8px;width:300px;text-align:center;outline:none;transition:border-color 0.3s;font-family:inherit;}
-.search-input:focus{border-bottom-color:#ffb300;}
+.toast{position:fixed;left:50%;top:20px;transform:translate(-50%,-10px);background:#26262e;border:1px solid var(--line-strong);color:#eee;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:600;}
+.toast.show{opacity:1;transform:translate(-50%,0);}
 
-/* Dynamic Filters */
-.filters-panel{position:absolute;top:20px;left:20px;z-index:50;background:rgba(20,20,24,0.85);backdrop-filter:blur(10px);padding:15px;border-radius:12px;border:1px solid #333;max-width:300px;max-height:80vh;display:flex;flex-direction:column;gap:12px;}
-.filter-title{color:#777;font-size:11px;text-transform:uppercase;letter-spacing:1px;}
-.filter-select{background:#222;color:#eee;border:1px solid #444;padding:6px 10px;border-radius:6px;outline:none;font-family:inherit;font-size:13px;width:100%;cursor:pointer;}
-#filter-buttons{display:flex;flex-wrap:wrap;gap:6px;overflow-y:auto;max-height:400px;}
-.filter-btn{background:#222;border:1px solid #333;color:#999;border-radius:20px;padding:4px 10px;font-size:11px;cursor:pointer;transition:all 0.2s;}
-.filter-btn:hover{background:#333;color:#ddd;}
-.filter-btn.active{background:#ffb300;color:#111;border-color:#ffb300;font-weight:bold;}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+/* ---------- Mobile ---------- */
+@media (max-width:700px){
+    .filters-panel{top:12px;left:12px;right:12px;width:auto;padding:10px 12px;max-height:55vh;}
+    .filters-toggle{display:inline-flex;}
+    .filters-panel.collapsed .filters-body{display:none;}
+    .filters-body{display:flex;flex-direction:column;gap:12px;min-height:0;}
+    .hint{display:none;}
+    .zoom-controls{bottom:auto;top:80px;right:12px;}
+    .search-container{bottom:calc(16px + env(safe-area-inset-bottom));}
+    .card{left:0 !important;right:0 !important;top:auto !important;bottom:0;width:100%;max-height:62vh;border-radius:16px 16px 0 0;border-bottom:none;}
+    .card-header{cursor:default;}
+    .card-header::before{content:"";position:absolute;left:50%;top:5px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:#444;}
+    body.card-open .search-container{display:none;}
+}
+@media (min-width:701px){
+    .filters-body{display:flex;flex-direction:column;gap:12px;min-height:0;}
+    body.card-open .zoom-controls{right:412px;}
+}
 </style>
-<meta name="google-site-verification" content="nD5oFbZfQUzLf_5xMc8wvmJ62mvxB9N84N61hbatBLs" />
 </head>
 
 <body>
 
-<div class="filters-panel">
-    <div>
-        <div class="filter-title" style="margin-bottom:6px;">Group By Attribute</div>
-        <select id="filter-category" class="filter-select">
-            <option value="none">None (No Colors)</option>
-            <option value="type">Type (Hard, Soft...)</option>
-            <option value="milk">Milk (Cow, Goat...)</option>
-            <option value="country">Country</option>
-            <option value="texture">Texture</option>
-        </select>
+<div class="loading" id="loading"><div class="spinner"></div><span>Loading cheeses…</span></div>
+
+<div class="filters-panel panel" id="filters-panel">
+    <div class="filters-head">
+        <div class="brand">Cheese Flavor Map<small id="brand-count">Closer = tastes more alike</small></div>
+        <button class="icon-btn filters-toggle" id="filters-toggle" aria-label="Toggle filters" aria-expanded="true">☰</button>
     </div>
-    <div id="filter-buttons"></div>
+    <div class="filters-body">
+        <div>
+            <div class="filter-title">Color by</div>
+            <select id="filter-category" class="filter-select">
+                <option value="none">None</option>
+                <option value="type">Type (hard, soft…)</option>
+                <option value="milk">Milk (cow, goat…)</option>
+                <option value="country">Country</option>
+                <option value="texture">Texture</option>
+            </select>
+        </div>
+        <div id="filter-buttons"></div>
+    </div>
 </div>
 
 <div class="search-container">
-    <input type="text" id="search-input" class="search-input" placeholder="Find a cheese..." list="cheese-list" autocomplete="off">
-    <datalist id="cheese-list"></datalist>
+    <ul class="search-results panel" id="search-results" role="listbox"></ul>
+    <div class="search-box panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="search-input" class="search-input" placeholder="Find a cheese…" autocomplete="off" spellcheck="false"
+               role="combobox" aria-controls="search-results" aria-expanded="false">
+        <span class="kbd" id="search-kbd">/</span>
+    </div>
 </div>
 
-<div class="card" id="detail-card">
+<div class="zoom-controls panel">
+    <button class="icon-btn" id="zoom-in" aria-label="Zoom in">+</button>
+    <button class="icon-btn" id="zoom-out" aria-label="Zoom out">−</button>
+    <button class="icon-btn" id="zoom-reset" aria-label="Reset view" title="Reset view">⟲</button>
+</div>
+
+<div class="hint">Scroll to zoom · drag to pan · click a name for details</div>
+
+<div class="card panel" id="detail-card" role="dialog" aria-labelledby="card-title">
     <div class="card-header" id="card-header">
-        <span style="font-size:13px;color:#888;letter-spacing:1px;text-transform:uppercase">Characteristics</span>
-        <span class="close-btn" id="close-btn">✕</span>
+        <span class="eyebrow">Characteristics</span>
+        <div class="actions">
+            <button class="icon-btn" id="share-btn" aria-label="Copy link" title="Copy link">⧉</button>
+            <button class="icon-btn" id="close-btn" aria-label="Close">✕</button>
+        </div>
     </div>
     <div class="card-body" id="card-body"></div>
 </div>
 
-<svg></svg>
+<div class="toast" id="toast"></div>
+
+<svg id="map"></svg>
 
 <script>
-const svg = d3.select("svg");
+/* ======================================================================
+   State
+   ====================================================================== */
+const svg = d3.select("#map");
 const root = svg.append("g");
-const w = innerWidth;
-const h = innerHeight;
+let W = innerWidth, H = innerHeight;
 
-let labels;
-let coordsData = [];
-let pop;
-let currentZoom = 1;
+let cheeses = [];                 // map data
+let byName = new Map();
+let details = null;               // loaded lazily
+let labels = null;
+
+let currentCategory = "none";
 let currentFilter = "all";
 let activeCheese = null;
 let hoveredCheese = null;
+let similarSet = new Set();
 
-// Dynamic attribute maps
-const attrDataMaps = {
-    type: new Map(),
-    milk: new Map(),
-    country: new Map(),
-    texture: new Map()
+const ATTRS = ["type", "milk", "country", "texture"];
+const attrCounts = Object.fromEntries(ATTRS.map(a => [a, new Map()]));
+const colorMap   = Object.fromEntries(ATTRS.map(a => [a, new Map()]));
+const PALETTE = ['#e8c94d','#5db8e0','#6cc9a1','#d4a84b','#7dd3c0','#6e8cde','#c49ddb','#ff7a59','#ff9e9d','#b5d596'];
+const DEFAULT_COLOR = "#aaa";
+const MUTED_COLOR = "#666";
+const FOCUS_ZOOM = 6;
+const FOCUS_PX = isMobileInit() ? 44 : 64;   // on-screen font size of a focused label
+
+const TASTE_LABELS = {
+    dairy: "Dairy", earthy_animal: "Earthy", fruity_floral: "Fruity & floral",
+    nutty_roasted: "Nutty & roasted", spicy_herbaceous: "Spicy & herbal",
+    texture: "Mouthfeel", infusions: "Added"
+};
+const SUMMARY_LABELS = {
+    summary_milk: "Milk", summary_country: "Country", summary_region: "Region",
+    summary_moisture_and_type: "Type", summary_texture: "Texture", summary_rind: "Rind",
+    summary_tint: "Colour", summary_taste: "Flavour", summary_smell: "Aroma",
+    summary_vegetarian: "Vegetarian", summary_vegan: "Vegan", summary_synonym: "Also called",
+    summary_fat: "Fat", summary_calcium: "Calcium", summary_producers: "Producers"
 };
 
-// Colors for top categories
-const typeColors = ['#e8c94d', '#5db8e0', '#6cc9a1', '#d4a84b', '#7dd3c0', '#6e8cde', '#c49ddb', '#ff7a59', '#ff9e9d', '#b5d596'];
+/* ======================================================================
+   Helpers
+   ====================================================================== */
+function isMobileInit(){ return matchMedia("(max-width:700px)").matches; }
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const isMobile = () => matchMedia("(max-width:700px)").matches;
 
+// cheese.com text has artefacts like "cow 's milk" and "semi-soft , artisan"
+const tidy = s => String(s || "").replace(/\s+'s/g, "'s").replace(/\s+,/g, ",").replace(/\s+/g, " ").trim();
+
+function splitSummary(key, value) {
+    const v = tidy(value);
+    const i = v.indexOf(":");
+    if (i !== -1) return [v.slice(0, i).trim(), v.slice(i + 1).trim()];
+    if (key === "summary_milk") return ["Milk", v.replace(/^made from\s*/i, "")];
+    return [SUMMARY_LABELS[key] || "", v];
+}
+
+function pickValue(text, candidates) {
+    const tokens = text.toLowerCase().split(",").map(t => t.trim()).filter(Boolean);
+    if (!tokens.length) return "other";
+    for (const t of tokens) if (candidates.includes(t)) return t;
+    // longest candidates first so "semi-soft" wins over "soft"
+    const sorted = [...candidates].sort((a, b) => b.length - a.length);
+    for (const t of tokens) for (const c of sorted) if (t.includes(c)) return c;
+    return tokens[0];
+}
+
+function extractAttrs(g) {
+    const after = s => tidy(s).replace(/^[^:]*:/, "").trim();
+    const type = g.summary_moisture_and_type
+        ? pickValue(after(g.summary_moisture_and_type), ["semi-hard","semi-soft","hard","soft","fresh soft","fresh firm","firm","blue"]) : "other";
+    let milk = "other";
+    if (g.summary_milk) {
+        const m = tidy(g.summary_milk).toLowerCase();
+        const order = ["water buffalo","buffalo","cow","goat","sheep","yak","camel","reindeer","donkey","moose","plant-based","vegan"];
+        const found = order.filter(o => m.includes(o)).filter((o, _, arr) => !(o === "buffalo" && arr.includes("water buffalo")));
+        milk = found.length > 1 ? "mixed" : (found[0] || "other");
+    }
+    const country = g.summary_country ? (after(g.summary_country).split(",")[0].trim().toLowerCase() || "other") : "other";
+    const texture = g.summary_texture
+        ? pickValue(after(g.summary_texture), ["creamy","crumbly","firm","smooth","soft","springy","flaky","dense","open","elastic","supple"]) : "other";
+    return { type, milk, country, texture };
+}
+
+function fontSize(sv) {
+    const v = Math.max(1, Math.min(100, sv || 1));
+    return 16 + Math.pow(v / 100, 1.8) * 44;
+}
+
+function toast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove("show"), 1600);
+}
+
+/* ======================================================================
+   Zoom
+   ====================================================================== */
 const zoom = d3.zoom()
     .scaleExtent([0.1, 25])
-    .on("zoom", e => {
-        currentZoom = e.transform.k;
-        root.attr("transform", e.transform);
-    });
+    .on("zoom", e => root.attr("transform", e.transform));
 
-svg.call(zoom);
-svg.call(zoom.transform, d3.zoomIdentity.translate(w/2, h/2));
+svg.call(zoom).on("dblclick.zoom", null);
+const initialTransform = () => d3.zoomIdentity.translate(W / 2, H / 2);
+svg.call(zoom.transform, initialTransform());
 
-function extractAttribute(text, prefix, regexList) {
-    if(!text) return "other";
-    let t = text.replace(new RegExp(prefix, "i"), "").toLowerCase();
-    for(let rx of regexList) {
-        if(t.includes(rx)) return rx;
-    }
-    return t.split(",")[0].trim() || "other";
+function flyTo(d, k) {
+    // zoom so the label renders at a comfortable size; big (popular) labels need less zoom
+    if (k == null) k = Math.max(1, Math.min(FOCUS_ZOOM, FOCUS_PX / fontSize(d.sv)));
+    // keep the target visible beside / above the detail card
+    let cx = W / 2, cy = H / 2;
+    if (isMobile()) cy = H * 0.25;
+    else if (W > 900) cx = (W - 400) / 2;   // card is ~400px on the right
+    svg.transition().duration(900).call(
+        zoom.transform, d3.zoomIdentity.translate(cx - d.x * k, cy - d.y * k).scale(k)
+    );
 }
 
-Promise.all([
-    d3.json("umap_coordinates.json"),
-    d3.json("all_cheeses_with_search.json"),
-    d3.json("cheese_dataset_v2.json"),
-    d3.json("cheese_summary_crawled.json")
-]).then(([coordsRaw, search, dataV2, summaryData]) => {
+document.getElementById("zoom-in").onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1.6);
+document.getElementById("zoom-out").onclick = () => svg.transition().duration(300).call(zoom.scaleBy, 1 / 1.6);
+document.getElementById("zoom-reset").onclick = () => svg.transition().duration(700).call(zoom.transform, initialTransform());
 
-    window.globalDataV2 = dataV2;
-    window.globalSummaryData = summaryData;
+addEventListener("resize", () => { W = innerWidth; H = innerHeight; });
 
-    pop = new Map(search.map(d => [d.name, Math.max(1, Number(d.search_volume)||1)]));
-    const datalist = document.getElementById("cheese-list");
-    let optionsHtml = '';
-
-    coordsData = Object.entries(coordsRaw).map(([name, c]) => {
-        optionsHtml += `<option value="${name}">`;
-        const summary = summaryData[name] || {};
-        
-        // Parse attributes for grouping
-        let typeVal = extractAttribute(summary.summary_moisture_and_type, "Type:", ["hard", "semi-hard", "soft", "semi-soft", "fresh", "blue"]);
-        let milkVal = extractAttribute(summary.summary_milk, "Made from", ["cow", "goat", "sheep", "water buffalo", "buffalo", "vegan", "plant-based"]);
-        let countryVal = extractAttribute(summary.summary_country, "Country of origin:", []).split(' ')[0]; // just take first word of country
-        let textureVal = extractAttribute(summary.summary_texture, "Texture:", ["creamy", "crumbly", "firm", "smooth", "soft", "springy", "flaky"]);
-
-        return {
-            name,
-            x: c.x,
-            y: c.y,
-            attrs: {
-                type: typeVal,
-                milk: milkVal,
-                country: countryVal,
-                texture: textureVal
-            }
-        };
-    });
-    datalist.innerHTML = optionsHtml;
-
-    // Populate attribute maps with counts
-    coordsData.forEach(d => {
-        for(let key in attrDataMaps) {
-            let val = d.attrs[key];
-            if(val && val !== "other" && val.length > 2) {
-                attrDataMaps[key].set(val, (attrDataMaps[key].get(val) || 0) + 1);
-            }
-        }
-    });
-
-    window.globalColorMap = {};
-    for(let cat in attrDataMaps) {
-        window.globalColorMap[cat] = new Map();
-        const sorted = [...attrDataMaps[cat].entries()].sort((a,b) => b[1] - a[1]);
-        sorted.forEach((item, i) => {
-            window.globalColorMap[cat].set(item[0], typeColors[i % typeColors.length]);
-        });
-    }
-
-    const sx = d3.scaleLinear().domain(d3.extent(coordsData, d=>d.x)).range([-4000, 4000]);
-    const sy = d3.scaleLinear().domain(d3.extent(coordsData, d=>d.y)).range([4000, -4000]);
-
-    coordsData.forEach(d => {
-        d.x = sx(d.x);
-        d.y = sy(d.y);
-        d.color = "#aaa"; // Default color
-    });
-
-    function fontSize(name){
-        let v = Math.max(1, Math.min(100, pop.get(name)||1));
-        return 16 + Math.pow(v/100, 1.8) * 44; // Slightly larger for readability
-    }
-
-    // Sort by search volume ascending so larger cheeses are drawn last (on top)
-    coordsData.sort((a, b) => {
-        let svA = pop.get(a.name) || 1;
-        let svB = pop.get(b.name) || 1;
-        return svA - svB;
-    });
-
-    labels = root.selectAll("text")
-        .data(coordsData)
-        .join("text")
-        .attr("class", "label")
-        .text(d => d.name)
-        .attr("font-size", d => {
-            let sv = pop.get(d.name) || 1;
-            let v = Math.max(1, Math.min(100, sv));
-            return 16 + Math.pow(v/100, 1.8) * 44;
-        })
+/* ======================================================================
+   Rendering
+   ====================================================================== */
+function updateLabels() {
+    if (!labels) return;
+    const hasActive = !!activeCheese;
+    labels
+        .classed("is-active", d => activeCheese === d)
+        .classed("is-hover", d => hoveredCheese === d && activeCheese !== d)
+        .classed("is-similar", d => hasActive && similarSet.has(d.name))
         .attr("fill", d => d.color)
-        .on("click", (e, d) => {
-            e.stopPropagation();
-            activeCheese = d;
-            history.pushState(null, null, '#' + encodeURIComponent(d.name));
-            showCard(d);
-            updateLabelsVisibility();
-        })
-        .on("mouseenter", (e, d) => {
-            hoveredCheese = d;
-            updateLabelsVisibility();
-        })
-        .on("mouseleave", () => {
-            hoveredCheese = null;
-            updateLabelsVisibility();
+        .attr("opacity", d => {
+            if (d === activeCheese || d === hoveredCheese) return 1;
+            if (hasActive && similarSet.has(d.name)) return 1;
+            if (currentFilter !== "all" && d.attrs[currentCategory] !== currentFilter) return 0.05;
+            if (hasActive) return 0.15;
+            return 1;
         });
+    // keep active / similar on top
+    if (hasActive) labels.filter(d => d === activeCheese || similarSet.has(d.name)).raise();
+}
 
-    // Initial positioning
-    labels.attr("x", d=>d.x).attr("y", d=>d.y);
+function setupFilters(category) {
+    currentCategory = category;
+    currentFilter = "all";
+    const container = document.getElementById("filter-buttons");
 
-    // Initial Filter Setup
-    setupFilters("none");
-
-    // Background click resets
-    svg.on("click", (e) => {
-        document.getElementById("detail-card").style.display = "none";
-        activeCheese = null;
-        updateLabelsVisibility();
-    });
-
-    // Filter Category Change
-    document.getElementById("filter-category").addEventListener("change", e => {
-        setupFilters(e.target.value);
-    });
-
-    // Searching
-    document.getElementById("search-input").addEventListener("change", e => {
-        const val = e.target.value.toLowerCase();
-        const target = coordsData.find(d => d.name.toLowerCase() === val);
-        if(target){
-            const targetZoom = 6;
-            const tx = w/2 - target.x * targetZoom;
-            const ty = h/2 - target.y * targetZoom;
-            svg.transition().duration(1000).call(
-                zoom.transform,
-                d3.zoomIdentity.translate(tx, ty).scale(targetZoom)
-            );
-            activeCheese = target;
-            showCard(target);
-            updateLabelsVisibility();
-            e.target.value = "";
-            e.target.blur();
-        }
-    });
-
-    function setupFilters(category) {
-        const container = document.getElementById("filter-buttons");
-        
-        if (category === "none") {
-            container.innerHTML = "";
-            coordsData.forEach(d => d.color = "#aaa");
-            currentFilter = "all";
-            updateLabelsVisibility();
-            return;
-        }
-
-        container.innerHTML = `<button class="filter-btn active" data-val="all" style="background:#eee;color:#111;border-color:#eee;">All</button>`;
-        
-        // Get top 10 attributes in this category
-        const sorted = [...attrDataMaps[category].entries()].sort((a,b) => b[1] - a[1]).slice(0, 15);
-        
-        // Assign colors from global map
-        sorted.forEach((item) => {
-            const color = window.globalColorMap[category].get(item[0]);
-            container.innerHTML += `<button class="filter-btn" data-val="${item[0]}" data-color="${color}" style="color:${color}; border-color:${color}55;">${item[0]} (${item[1]})</button>`;
-        });
-
-        // Update colors on data
-        coordsData.forEach(d => {
-            let v = d.attrs[category];
-            d.color = window.globalColorMap[category].get(v) || "#777";
-        });
-
-        currentFilter = "all";
-        updateLabelsVisibility();
-
-        // Attach listeners
-        container.querySelectorAll(".filter-btn").forEach(btn => {
-            btn.addEventListener("click", e => {
-                container.querySelectorAll(".filter-btn").forEach(b => {
-                    b.classList.remove("active");
-                    if(b.dataset.val !== "all") {
-                        b.style.background = "#222";
-                        b.style.color = b.dataset.color;
-                    } else {
-                        b.style.background = "#222";
-                        b.style.color = "#999";
-                        b.style.borderColor = "#333";
-                    }
-                });
-                
-                const target = e.target;
-                target.classList.add("active");
-                if(target.dataset.val !== "all") {
-                    target.style.background = target.dataset.color;
-                    target.style.color = "#111";
-                } else {
-                    target.style.background = "#eee";
-                    target.style.color = "#111";
-                    target.style.borderColor = "#eee";
-                }
-                
-                currentFilter = target.dataset.val;
-                updateLabelsVisibility();
-            });
-            
-            // Add custom hover effect for dynamic colors
-            btn.addEventListener("mouseenter", e => {
-                if(!e.target.classList.contains("active")) {
-                    e.target.style.background = "#333";
-                }
-            });
-            btn.addEventListener("mouseleave", e => {
-                if(!e.target.classList.contains("active")) {
-                    e.target.style.background = "#222";
-                }
-            });
-        });
+    if (category === "none") {
+        container.innerHTML = "";
+        cheeses.forEach(d => d.color = DEFAULT_COLOR);
+        updateLabels();
+        return;
     }
 
-    function updateLabelsVisibility() {
-        if(!labels) return;
-        const currentCategory = document.getElementById("filter-category").value;
+    const top = [...attrCounts[category].entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
+    container.innerHTML =
+        `<button class="filter-btn all active" data-val="all">All</button>` +
+        top.map(([val, n]) =>
+            `<button class="filter-btn" data-val="${esc(val)}" style="--c:${colorMap[category].get(val)}">${esc(val)}<span class="n">${n}</span></button>`
+        ).join("");
 
-        labels
-            .attr("fill", d => {
-                if(activeCheese && activeCheese.name === d.name) return "#fff";
-                if(hoveredCheese && hoveredCheese.name === d.name) return "#fff";
-                return d.color;
-            })
-            .attr("font-weight", d => ((activeCheese && activeCheese.name === d.name) || (hoveredCheese && hoveredCheese.name === d.name)) ? "bold" : "normal")
-            .attr("opacity", d => {
-                // Filter logic
-                if(currentFilter !== "all" && d.attrs[currentCategory] !== currentFilter) return 0.05;
-                if(activeCheese && currentFilter === "all" && activeCheese.name !== d.name) return 0.15;
-                
-                return 1; // Default
-            });
-    }
-    
-    // Draggable Card Logic
-    const cardEl = document.getElementById("detail-card");
-    const headerEl = document.getElementById("card-header");
-    const closeBtn = document.getElementById("close-btn");
+    cheeses.forEach(d => d.color = colorMap[category].get(d.attrs[category]) || MUTED_COLOR);
+    updateLabels();
+}
 
-    let isCardDragging = false;
-    let dragStartX, dragStartY, cardStartX, cardStartY;
-
-    headerEl.addEventListener("mousedown", e => {
-        if(e.target === closeBtn) return;
-        isCardDragging = true;
-        dragStartX = e.clientX; dragStartY = e.clientY;
-        const rect = cardEl.getBoundingClientRect();
-        cardStartX = rect.left; cardStartY = rect.top;
-        cardEl.style.right = 'auto'; cardEl.style.bottom = 'auto';
-        cardEl.style.left = cardStartX + "px"; cardEl.style.top = cardStartY + "px";
-    });
-
-    window.addEventListener("mousemove", e => {
-        if (!isCardDragging) return;
-        let newLeft = cardStartX + e.clientX - dragStartX;
-        let newTop = cardStartY + e.clientY - dragStartY;
-        if(newLeft < 0) newLeft = 0; if(newTop < 0) newTop = 0;
-        if(newLeft + cardEl.offsetWidth > window.innerWidth) newLeft = window.innerWidth - cardEl.offsetWidth;
-        if(newTop + cardEl.offsetHeight > window.innerHeight) newTop = window.innerHeight - cardEl.offsetHeight;
-        cardEl.style.left = newLeft + "px"; cardEl.style.top = newTop + "px";
-    });
-
-    window.addEventListener("mouseup", () => { isCardDragging = false; });
-
-    closeBtn.addEventListener("click", () => {
-        cardEl.style.display = "none";
-        activeCheese = null;
-        updateLabelsVisibility();
-    });
-
-    // Deep linking check after data loads
-    const initialHash = decodeURIComponent(window.location.hash.substring(1));
-    if (initialHash) {
-        let tObj = coordsData.find(x => x.name === initialHash);
-        if (tObj) {
-            setTimeout(() => {
-                const targetZoom = 6;
-                const tx = w/2 - tObj.x * targetZoom;
-                const ty = h/2 - tObj.y * targetZoom;
-                svg.transition().duration(1000).call(
-                    zoom.transform,
-                    d3.zoomIdentity.translate(tx, ty).scale(targetZoom)
-                );
-                activeCheese = tObj;
-                showCard(tObj);
-                updateMapStyles();
-            }, 300); // slight delay to ensure rendering completes
-        }
-    }
+document.getElementById("filter-buttons").addEventListener("click", e => {
+    const btn = e.target.closest(".filter-btn");
+    if (!btn) return;
+    const val = btn.dataset.val;
+    // clicking the active chip again toggles back to "All"
+    currentFilter = (val === currentFilter && val !== "all") ? "all" : val;
+    document.querySelectorAll("#filter-buttons .filter-btn")
+        .forEach(b => b.classList.toggle("active", b.dataset.val === currentFilter));
+    updateLabels();
 });
 
-function showCard(d){
-    const c = window.globalDataV2[d.name];
-    const summary = window.globalSummaryData[d.name] || {};
-    if(!c && Object.keys(summary).length === 0) return;
+document.getElementById("filter-category").addEventListener("change", e => setupFilters(e.target.value));
 
-    const rawDesc = c?.raw_description || "";
-    const card = document.getElementById("detail-card");
-    const body = document.getElementById("card-body");
-    
-    if(card.style.display !== "flex") {
-        card.style.display = "flex";
-        card.style.left = "auto";
-        card.style.right = "20px";
-        card.style.top = "20px";
-    }
+const filtersPanel = document.getElementById("filters-panel");
+document.getElementById("filters-toggle").addEventListener("click", e => {
+    const collapsed = filtersPanel.classList.toggle("collapsed");
+    e.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+});
+if (isMobile()) filtersPanel.classList.add("collapsed");
 
-    let summaryHtml = '';
-    const iconMap = {
-        'summary_milk': '•',
-        'summary_country': '•',
-        'summary_moisture_and_type': '•',
-        'summary_texture': '•',
-        'summary_tint': '•',
-        'summary_smell': '•',
-        'summary_synonym': '•'
-    };
-
-    const attrKeys = {
-        'summary_moisture_and_type': 'type',
-        'summary_milk': 'milk',
-        'summary_country': 'country',
-        'summary_texture': 'texture'
-    };
-
-    let targetData = coordsData.find(x => x.name === d.name);
-
-    for (const [key, value] of Object.entries(summary)) {
-        if (!value) continue;
-        const icon = iconMap[key] || '🔹';
-        
-        let textColor = "#ddd";
-        if (targetData && attrKeys[key]) {
-            let cat = attrKeys[key];
-            let parsedVal = targetData.attrs[cat];
-            if (window.globalColorMap[cat] && window.globalColorMap[cat].has(parsedVal)) {
-                textColor = window.globalColorMap[cat].get(parsedVal);
-            }
-        }
-
-        let label = value;
-        let text = "";
-        let splitIdx = value.indexOf(':');
-        
-        if (splitIdx !== -1) {
-            label = value.substring(0, splitIdx + 1);
-            text = value.substring(splitIdx + 1);
-            summaryHtml += `<div style="margin-bottom: 10px; font-size: 13.5px; color: ${textColor}; display: flex; align-items: baseline;">
-                <span style="margin-right: 8px; opacity: 0.6; font-size: 14px;">${icon}</span>
-                <span style="font-weight: 600; margin-right: 6px; opacity: 0.9;">${label}</span>
-                <span style="opacity: 0.85;">${text}</span>
-            </div>`;
-        } else {
-            summaryHtml += `<div style="margin-bottom: 10px; font-size: 13.5px; color: ${textColor}; display: flex; align-items: baseline;">
-                <span style="margin-right: 8px; opacity: 0.6; font-size: 14px;">${icon}</span>
-                <span style="opacity: 0.85;">${value}</span>
-            </div>`;
-        }
-    }
-
-    let descHtml = "";
-    if (rawDesc.length > 150) {
-        let shortText = rawDesc.substring(0, 150) + "...";
-        descHtml = `
-            <p id="desc-short" style="margin-bottom: 5px;">${shortText.replace(/\n/g,"<br>")}</p>
-            <p id="desc-full" style="display:none; margin-bottom: 5px;">${rawDesc.replace(/\n/g,"<br>")}</p>
-            <a href="#" id="read-more-btn" style="color:#5db8e0; text-decoration:none; font-size: 11px; font-weight: bold; margin-bottom: 10px; display: inline-block;">[Learn More]</a>
-        `;
-    } else {
-        descHtml = `<p style="margin-bottom: 10px;">${rawDesc.replace(/\n/g,"<br>")}</p>`;
-    }
-
-    let similarCheesesHtml = "";
-    if (targetData) {
-        let distances = coordsData.filter(x => x.name !== d.name).map(x => {
-            let dx = x.x - targetData.x;
-            let dy = x.y - targetData.y;
-            return { name: x.name, dist: dx*dx + dy*dy, dObj: x };
-        });
-        distances.sort((a, b) => a.dist - b.dist);
-        let top3 = distances.slice(0, 3);
-        
-        let simList = top3.map(item => `<span class="sim-btn" data-name="${item.name.replace(/"/g, '&quot;')}" style="display:inline-block; margin:3px 3px 3px 0; padding:6px 10px; background:#333; color:#ffb300; border-radius:20px; font-size:11px; cursor:pointer; font-weight:bold; transition:0.2s; border: 1px solid #555;">${item.name}</span>`).join('');
-        
-        similarCheesesHtml = `
-            <div style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed #444;">
-                <p style="margin:0 0 8px 0; font-size:12px; color:#aaa; font-weight:bold; letter-spacing:0.5px;">✨ SIMILAR TASTE PROFILE</p>
-                <div>${simList}</div>
-            </div>
-        `;
-    }
-
-    let urlHtml = "";
-    if (c && c.url) {
-        urlHtml = `
-            <div style="margin-top: 15px;">
-                <a href="${c.url}" target="_blank" style="display:block; text-align:center; background:#ffb300; color:#111; text-decoration:none; padding:10px; border-radius:8px; font-weight:bold; font-size:13px; transition:0.3s; box-shadow: 0 4px 10px rgba(255,179,0,0.2);">🔗 View on Cheese.com</a>
-            </div>
-        `;
-    }
-
-    body.innerHTML = `
-        <h2>${d.name}</h2>
-        ${descHtml}
-        <hr>
-        ${summaryHtml}
-        ${similarCheesesHtml}
-        ${urlHtml}
-    `;
-
-    const btn = document.getElementById("read-more-btn");
-    if(btn) {
-        btn.addEventListener("click", function(e) {
-            e.preventDefault();
-            const shortDesc = document.getElementById("desc-short");
-            const fullDesc = document.getElementById("desc-full");
-            if(fullDesc.style.display === "none") {
-                fullDesc.style.display = "block";
-                shortDesc.style.display = "none";
-                this.innerText = "[Show Less]";
-            } else {
-                fullDesc.style.display = "none";
-                shortDesc.style.display = "block";
-                this.innerText = "[Learn More]";
-            }
-        });
-    }
-
-    // Attach listeners for Similar Cheese buttons
-    const simBtns = document.querySelectorAll(".sim-btn");
-    simBtns.forEach(btn => {
-        btn.addEventListener("click", function() {
-            let nName = this.getAttribute("data-name");
-            let tObj = coordsData.find(x => x.name === nName);
-            if (tObj) {
-                history.pushState(null, null, '#' + encodeURIComponent(nName));
-                const targetZoom = 6;
-                const tx = w/2 - tObj.x * targetZoom;
-                const ty = h/2 - tObj.y * targetZoom;
-                svg.transition().duration(1000).call(
-                    zoom.transform,
-                    d3.zoomIdentity.translate(tx, ty).scale(targetZoom)
-                );
-                activeCheese = tObj;
-                showCard(tObj);
-                updateMapStyles();
-            }
-        });
-    });
+/* ======================================================================
+   Selection / history
+   ====================================================================== */
+function selectCheese(d, { push = true, fly = true } = {}) {
+    activeCheese = d;
+    similarSet = new Set(details?.[d.name]?.similar || []);
+    if (push) history.pushState({ name: d.name }, "", "#" + encodeURIComponent(d.name));
+    document.title = `${d.name} · Cheese Flavor Map`;
+    renderCard(d);
+    updateLabels();
+    if (fly) flyTo(d);
 }
+
+function closeCard({ push = true } = {}) {
+    if (!activeCheese) return;
+    activeCheese = null;
+    similarSet = new Set();
+    cardEl.classList.remove("open");
+    document.body.classList.remove("card-open");
+    document.title = "Cheese Flavor Map";
+    if (push) history.pushState(null, "", location.pathname + location.search);
+    updateLabels();
+}
+
+function selectFromHash({ push = false } = {}) {
+    const name = decodeURIComponent(location.hash.slice(1));
+    const d = name && byName.get(name);
+    if (d) selectCheese(d, { push });
+    else closeCard({ push: false });
+}
+addEventListener("popstate", () => selectFromHash());
+
+/* ======================================================================
+   Detail card
+   ====================================================================== */
+const cardEl = document.getElementById("detail-card");
+const bodyEl = document.getElementById("card-body");
+
+function renderCard(d) {
+    if (!cardEl.classList.contains("open")) {
+        cardEl.style.left = ""; cardEl.style.top = ""; cardEl.style.right = "";
+        cardEl.classList.add("open");
+        document.body.classList.add("card-open");
+    }
+
+    const tags = ATTRS.map(a => d.attrs[a]).map((v, i) => {
+        if (!v || v === "other") return "";
+        const c = colorMap[ATTRS[i]].get(v);
+        return `<span class="tag" style="${c && currentCategory === ATTRS[i] ? `color:${c};border-color:${c}66` : ""}">${esc(v)}</span>`;
+    }).join("");
+
+    const info = details?.[d.name];
+    let html = `<h2 id="card-title">${esc(d.name)}</h2><div class="tags">${tags}</div>`;
+
+    if (!info) {
+        html += `<p class="muted">Loading details…</p>`;
+        bodyEl.innerHTML = html;
+        bodyEl.scrollTop = 0;
+        return;
+    }
+
+    if (info.desc) {
+        html += `<p class="desc clamped" id="desc">${esc(info.desc)}</p>
+                 <button class="text-btn" id="read-more-btn" hidden>Read more</button>`;
+    }
+
+    const notes = Object.entries(info.taste || {});
+    if (notes.length) {
+        html += `<div class="section"><p class="section-title">Flavor notes</p><dl class="notes">` +
+            notes.map(([k, arr]) => `<dt>${esc(TASTE_LABELS[k] || k)}</dt><dd>${esc(arr.join(", "))}</dd>`).join("") +
+            `</dl></div>`;
+    }
+
+    const props = Object.entries(info.summary || {})
+        .filter(([, v]) => v)
+        .map(([k, v]) => splitSummary(k, v))
+        .filter(([, v]) => v);
+    if (props.length) {
+        html += `<div class="section"><p class="section-title">Profile</p><dl class="props">` +
+            props.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("") +
+            `</dl></div>`;
+    }
+
+    const sims = (info.similar || []).filter(n => byName.has(n));
+    if (sims.length) {
+        html += `<div class="section"><p class="section-title">Similar taste profile</p><div class="sim-list">` +
+            sims.map(n => `<button class="sim-btn" data-name="${esc(n)}">${esc(n)}</button>`).join("") +
+            `</div></div>`;
+    }
+
+    if (info.url) {
+        html += `<a class="ext-link" href="${esc(info.url)}" target="_blank" rel="noopener noreferrer">View on Cheese.com ↗</a>`;
+    }
+
+    bodyEl.innerHTML = html;
+    bodyEl.scrollTop = 0;
+
+    const desc = document.getElementById("desc");
+    const more = document.getElementById("read-more-btn");
+    if (desc && more) {
+        // show the toggle only if the text is actually clamped
+        requestAnimationFrame(() => { more.hidden = desc.scrollHeight <= desc.clientHeight + 2; });
+        more.onclick = () => {
+            const clamped = desc.classList.toggle("clamped");
+            more.textContent = clamped ? "Read more" : "Show less";
+        };
+    }
+}
+
+bodyEl.addEventListener("click", e => {
+    const btn = e.target.closest(".sim-btn");
+    if (!btn) return;
+    const d = byName.get(btn.dataset.name);
+    if (d) selectCheese(d);
+});
+
+document.getElementById("close-btn").addEventListener("click", () => closeCard());
+document.getElementById("share-btn").addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(location.href);
+        toast("Link copied");
+    } catch { toast(location.href); }
+});
+
+// Draggable card (desktop only) using pointer events
+(() => {
+    const header = document.getElementById("card-header");
+    let drag = null;
+    header.addEventListener("pointerdown", e => {
+        if (isMobile() || e.target.closest("button")) return;
+        const r = cardEl.getBoundingClientRect();
+        drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top };
+        cardEl.style.right = "auto";
+        cardEl.style.left = r.left + "px";
+        cardEl.style.top = r.top + "px";
+        header.setPointerCapture(e.pointerId);
+    });
+    header.addEventListener("pointermove", e => {
+        if (!drag) return;
+        const maxL = innerWidth - cardEl.offsetWidth, maxT = innerHeight - cardEl.offsetHeight;
+        cardEl.style.left = Math.max(0, Math.min(maxL, drag.left + e.clientX - drag.x)) + "px";
+        cardEl.style.top  = Math.max(0, Math.min(maxT, drag.top  + e.clientY - drag.y)) + "px";
+    });
+    const end = () => { drag = null; };
+    header.addEventListener("pointerup", end);
+    header.addEventListener("pointercancel", end);
+})();
+
+/* ======================================================================
+   Search with autocomplete
+   ====================================================================== */
+const input = document.getElementById("search-input");
+const resultsEl = document.getElementById("search-results");
+let results = [], selIdx = 0;
+
+function highlight(name, q) {
+    const i = norm(name).indexOf(q);
+    if (i < 0 || !q) return esc(name);
+    return esc(name.slice(0, i)) + "<mark>" + esc(name.slice(i, i + q.length)) + "</mark>" + esc(name.slice(i + q.length));
+}
+
+function runSearch() {
+    const q = norm(input.value.trim());
+    if (!q) { closeResults(); return; }
+    const starts = [], contains = [];
+    for (const d of cheeses) {
+        const i = d.key.indexOf(q);
+        if (i === 0) starts.push(d);
+        else if (i > 0) contains.push(d);
+    }
+    const bySv = (a, b) => (b.sv - a.sv) || a.name.localeCompare(b.name);
+    results = [...starts.sort(bySv), ...contains.sort(bySv)].slice(0, 8);
+    selIdx = 0;
+    resultsEl.innerHTML = results.length
+        ? results.map((d, i) => `<li role="option" data-i="${i}" class="${i === 0 ? "sel" : ""}">
+              <span>${highlight(d.name, q)}</span><span class="meta">${esc(d.attrs.country !== "other" ? d.attrs.country : "")}</span></li>`).join("")
+        : `<li class="empty">No cheese found</li>`;
+    resultsEl.classList.add("open");
+    input.setAttribute("aria-expanded", "true");
+}
+
+function closeResults() {
+    resultsEl.classList.remove("open");
+    input.setAttribute("aria-expanded", "false");
+    results = [];
+}
+
+function chooseResult(i) {
+    const d = results[i];
+    if (!d) return;
+    input.value = "";
+    closeResults();
+    input.blur();
+    selectCheese(d);
+}
+
+input.addEventListener("input", runSearch);
+input.addEventListener("focus", () => { document.getElementById("search-kbd").style.display = "none"; if (input.value) runSearch(); });
+input.addEventListener("blur", () => {
+    document.getElementById("search-kbd").style.display = "";
+    setTimeout(closeResults, 150);
+});
+input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!results.length) return;
+        e.preventDefault();
+        selIdx = (selIdx + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+        resultsEl.querySelectorAll("li").forEach((li, i) => li.classList.toggle("sel", i === selIdx));
+        resultsEl.querySelector("li.sel")?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+        e.preventDefault();
+        chooseResult(selIdx);
+    } else if (e.key === "Escape") {
+        input.value = "";
+        closeResults();
+        input.blur();
+    }
+});
+resultsEl.addEventListener("mousedown", e => {
+    const li = e.target.closest("li[data-i]");
+    if (li) { e.preventDefault(); chooseResult(+li.dataset.i); }
+});
+
+// Global shortcuts
+addEventListener("keydown", e => {
+    if (e.target === input || e.target.tagName === "SELECT") return;
+    if (e.key === "/" ) { e.preventDefault(); input.focus(); }
+    else if (e.key === "Escape") closeCard();
+});
+
+/* ======================================================================
+   Data load
+   ====================================================================== */
+d3.json("web_map.json").then(data => {
+    const sx = d3.scaleLinear().domain(d3.extent(data, d => d.x)).range([-4000, 4000]);
+    const sy = d3.scaleLinear().domain(d3.extent(data, d => d.y)).range([4000, -4000]);
+
+    cheeses = data.map(d => ({
+        name: d.name,
+        key: norm(d.name),
+        sv: d.sv || 0,
+        x: sx(d.x),
+        y: sy(d.y),
+        attrs: extractAttrs(d.g || {}),
+        color: DEFAULT_COLOR
+    }));
+    byName = new Map(cheeses.map(d => [d.name, d]));
+    document.getElementById("brand-count").textContent = `${cheeses.length.toLocaleString()} cheeses · closer = tastes more alike`;
+
+    // counts & colours per attribute
+    cheeses.forEach(d => ATTRS.forEach(a => {
+        const v = d.attrs[a];
+        if (v && v !== "other" && v.length > 2) attrCounts[a].set(v, (attrCounts[a].get(v) || 0) + 1);
+    }));
+    ATTRS.forEach(a => [...attrCounts[a].entries()].sort((x, y) => y[1] - x[1])
+        .forEach(([v], i) => colorMap[a].set(v, PALETTE[i % PALETTE.length])));
+
+    // smaller first so popular cheeses are drawn on top
+    const drawOrder = [...cheeses].sort((a, b) => a.sv - b.sv);
+
+    labels = root.selectAll("text")
+        .data(drawOrder)
+        .join("text")
+        .attr("class", "label")
+        .attr("x", d => d.x)
+        .attr("y", d => d.y)
+        .attr("font-size", d => fontSize(d.sv))
+        .attr("fill", d => d.color)
+        .text(d => d.name)
+        .on("click", (e, d) => { e.stopPropagation(); selectCheese(d, { fly: false }); })
+        .on("mouseenter", (e, d) => { hoveredCheese = d; updateLabels(); })
+        .on("mouseleave", () => { hoveredCheese = null; updateLabels(); });
+
+    svg.on("click", () => closeCard());
+
+    setupFilters(document.getElementById("filter-category").value);
+    document.getElementById("loading").classList.add("done");
+
+    if (location.hash) setTimeout(() => selectFromHash({ push: false }), 200);
+
+    // details are larger; load them after the map is visible
+    d3.json("web_details.json").then(det => {
+        details = det;
+        if (activeCheese) {
+            similarSet = new Set(details[activeCheese.name]?.similar || []);
+            renderCard(activeCheese);
+            updateLabels();
+        }
+    }).catch(err => {
+        console.error(err);
+        if (activeCheese) bodyEl.querySelector(".muted").textContent = "Could not load details.";
+    });
+}).catch(err => {
+    console.error(err);
+    document.querySelector("#loading span").textContent = "Failed to load map data.";
+    document.querySelector("#loading .spinner").remove();
+});
 </script>
 
 </body>
